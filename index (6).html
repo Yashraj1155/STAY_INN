@@ -1,0 +1,240 @@
+https://cumvacygjajwrnnflkep.supabase.co/rest/v1/
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PG Manager</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;700&display=swap" rel="stylesheet">
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
+<style>
+:root{--bg:#f4f6f8;--card:#fff;--ink:#17212b;--mute:#667585;--line:#dde3ea;--brand:#2a5bd7;--ok:#17805a;--warn:#b7791f;--bad:#c0392b}
+*{box-sizing:border-box}
+body{margin:0;font:16px/1.5 Figtree,system-ui,sans-serif;background:var(--bg);color:var(--ink)}
+button,input,select{font:inherit}
+header{background:var(--ink);color:#fff;padding:12px 16px;display:flex;justify-content:space-between;align-items:center}
+header b{font-size:18px}
+header button{background:none;border:1px solid #ffffff55;color:#fff;border-radius:8px;padding:4px 12px;cursor:pointer}
+nav{display:flex;gap:4px;overflow-x:auto;background:var(--card);border-bottom:1px solid var(--line);padding:0 8px;position:sticky;top:0;z-index:5}
+nav button{background:none;border:0;border-bottom:3px solid transparent;padding:12px 14px;color:var(--mute);font-weight:500;cursor:pointer;white-space:nowrap}
+nav button.on{color:var(--brand);border-color:var(--brand);font-weight:700}
+main{max-width:900px;margin:0 auto;padding:16px}
+h2{margin:8px 0 12px;font-size:20px}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin-bottom:16px}
+.stat{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:12px}
+.stat small{color:var(--mute);display:block}
+.stat b{font-size:22px}
+.box{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:14px;margin-bottom:14px}
+.row{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:10px 0;border-top:1px solid var(--line)}
+.row:first-child{border-top:0}
+.row small{color:var(--mute);display:block}
+form{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;align-items:end}
+label{font-size:13px;color:var(--mute);display:block}
+input,select{width:100%;padding:9px 10px;border:1px solid var(--line);border-radius:8px;background:#fff;margin-top:2px}
+:focus-visible{outline:2px solid var(--brand);outline-offset:2px}
+.btn{background:var(--brand);color:#fff;border:0;border-radius:8px;padding:10px 16px;font-weight:700;cursor:pointer}
+.link{background:none;border:0;color:var(--mute);cursor:pointer;text-decoration:underline;padding:4px}
+.ok{color:var(--ok)}.warn{color:var(--warn)}.bad{color:var(--bad)}
+summary{cursor:pointer;font-weight:700;color:var(--brand)}
+#login{max-width:340px;margin:12vh auto;padding:0 16px}
+#login form{display:block}#login input{margin-bottom:10px}
+#msg{color:var(--bad);min-height:1.4em}
+</style>
+</head>
+<body>
+<div id="login" hidden>
+  <h2>PG Manager</h2>
+  <form id="lf">
+    <label>Email<input id="em" type="email" required autocomplete="username"></label>
+    <label>Password<input id="pw" type="password" required autocomplete="current-password"></label>
+    <p id="msg"></p>
+    <button class="btn" style="width:100%">Log in</button>
+  </form>
+</div>
+<div id="app" hidden>
+  <header><b id="title">PG Manager</b><button id="out">Log out</button></header>
+  <nav id="nav"></nav>
+  <main id="main"></main>
+</div>
+
+<script>
+// 1. Paste your Supabase values here (Project Settings > API)
+const SUPABASE_URL = 'PASTE_PROJECT_URL';
+const SUPABASE_KEY = 'PASTE_ANON_PUBLIC_KEY';
+
+const sb = supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
+const $ = s => document.querySelector(s);
+const inr = n => '₹' + Number(n || 0).toLocaleString('en-IN');
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const today = () => new Date().toISOString().slice(0, 10);
+const thisMonth = () => today().slice(0, 7);
+const TABS = ['Dashboard', 'Rooms', 'Tenants', 'Rent', 'Expenses'];
+let D = {rooms: [], tenants: [], payments: [], expenses: []}, tab = 'Dashboard';
+
+async function load() {
+  const names = ['rooms', 'tenants', 'payments', 'expenses'];
+  const res = await Promise.all(names.map(n => sb.from(n).select('*').order('created_at', {ascending: false})));
+  res.forEach((r, i) => { if (r.error) alert(r.error.message); D[names[i]] = r.data || []; });
+  draw();
+}
+
+function nav() {
+  $('#nav').innerHTML = TABS.map(t => `<button class="${t === tab ? 'on' : ''}" data-t="${t}">${t}</button>`).join('');
+}
+$('#nav').onclick = e => { if (e.target.dataset.t) { tab = e.target.dataset.t; draw(); } };
+
+const roomName = id => (D.rooms.find(r => r.id === id) || {}).name || '-';
+const tenantName = id => (D.tenants.find(t => t.id === id) || {}).name || '-';
+const opts = (list, label) => list.map(x => `<option value="${x.id}">${esc(label(x))}</option>`).join('');
+
+function formHtml(id, summary, fields, btn) {
+  return `<details class="box"><summary>${summary}</summary><form id="${id}" style="margin-top:12px">` +
+    fields.map(f => `<label>${f.l}${f.sel
+      ? `<select name="${f.k}" ${f.req === false ? '' : 'required'}>${f.sel}</select>`
+      : `<input name="${f.k}" type="${f.t || 'text'}" value="${f.v ?? ''}" ${f.req === false ? '' : 'required'} ${f.t === 'number' ? 'min="0" step="any"' : ''} ${f.t === 'file' ? 'accept="image/*,application/pdf"' : ''}>`}</label>`).join('') +
+    `<button class="btn">${btn}</button></form></details>`;
+}
+
+function bind(id, table, extra) {
+  const f = $('#' + id); if (!f) return;
+  f.onsubmit = async e => {
+    e.preventDefault();
+    const row = Object.fromEntries(new FormData(f));
+    const file = row.id_file; delete row.id_file;
+    for (const k in row) if (row[k] === '') row[k] = null;
+    const {data, error} = await sb.from(table).insert(row).select().single();
+    if (error) return alert(error.message);
+    if (file && file.size) await uploadId(data.id, file);
+    load();
+  };
+}
+
+// ID proof storage (private bucket 'id-proofs')
+async function uploadId(tenantId, file) {
+  if (file.size > 5 * 1024 * 1024) return alert('File is too large. Maximum size is 5 MB.');
+  const old = (D.tenants.find(t => t.id === tenantId) || {}).id_proof_path;
+  const path = `${tenantId}/${Date.now()}-${file.name.replace(/[^\w.-]/g, '_')}`;
+  const up = await sb.storage.from('id-proofs').upload(path, file);
+  if (up.error) return alert('Upload failed: ' + up.error.message);
+  const {error} = await sb.from('tenants').update({id_proof_path: path}).eq('id', tenantId);
+  if (error) return alert(error.message);
+  if (old) await sb.storage.from('id-proofs').remove([old]);
+}
+async function viewId(tenantId) {
+  const path = (D.tenants.find(t => t.id === tenantId) || {}).id_proof_path;
+  if (!path) return;
+  const w = window.open('', '_blank');
+  const {data, error} = await sb.storage.from('id-proofs').createSignedUrl(path, 120);
+  if (error) { w.close(); return alert(error.message); }
+  w.location = data.signedUrl;
+}
+
+async function del(table, id) {
+  if (!confirm('Delete this entry?')) return;
+  if (table === 'tenants') {
+    const p = (D.tenants.find(t => t.id === id) || {}).id_proof_path;
+    if (p) await sb.storage.from('id-proofs').remove([p]);
+  }
+  const {error} = await sb.from(table).delete().eq('id', id);
+  if (error) return alert(error.message);
+  load();
+}
+async function toggle(id, active) {
+  await sb.from('tenants').update({active}).eq('id', id);
+  load();
+}
+
+function draw() {
+  nav();
+  const m = thisMonth(), act = D.tenants.filter(t => t.active);
+  const M = $('#main');
+
+  if (tab === 'Dashboard') {
+    const paidIds = new Set(D.payments.filter(p => p.month === m).map(p => p.tenant_id));
+    const collected = D.payments.filter(p => p.month === m).reduce((s, p) => s + +p.amount, 0);
+    const spent = D.expenses.filter(x => x.spent_on.slice(0, 7) === m).reduce((s, x) => s + +x.amount, 0);
+    const due = act.filter(t => !paidIds.has(t.id));
+    const beds = D.rooms.reduce((s, r) => s + r.beds, 0);
+    M.innerHTML = `<h2>${new Date().toLocaleString('en-IN', {month: 'long', year: 'numeric'})}</h2>
+      <div class="grid">
+        <div class="stat"><small>Beds filled</small><b>${act.length} / ${beds}</b></div>
+        <div class="stat"><small>Rent collected</small><b class="ok">${inr(collected)}</b></div>
+        <div class="stat"><small>Rent pending</small><b class="warn">${inr(due.reduce((s, t) => s + +t.rent, 0))}</b></div>
+        <div class="stat"><small>Expenses</small><b class="bad">${inr(spent)}</b></div>
+        <div class="stat"><small>Profit so far</small><b>${inr(collected - spent)}</b></div>
+      </div>
+      <div class="box"><b>Not paid yet (${due.length})</b>${due.map(t =>
+        `<div class="row"><div>${esc(t.name)}<small>${esc(roomName(t.room_id))} · ${esc(t.phone || 'no phone')}</small></div><b>${inr(t.rent)}</b></div>`).join('') || '<p class="ok">Everyone has paid this month.</p>'}</div>`;
+  }
+
+  if (tab === 'Rooms') {
+    M.innerHTML = '<h2>Rooms</h2>' + formHtml('f', 'Add room', [
+      {l: 'Room name', k: 'name'}, {l: 'Beds', k: 'beds', t: 'number', v: 2}, {l: 'Rent per bed (₹)', k: 'rent', t: 'number'}], 'Add room') +
+      `<div class="box">${D.rooms.map(r => {
+        const n = act.filter(t => t.room_id === r.id).length;
+        return `<div class="row"><div>${esc(r.name)}<small>${n} of ${r.beds} beds filled · ${inr(r.rent)} per bed</small></div><button class="link" data-d="rooms:${r.id}">Delete</button></div>`;
+      }).join('') || 'No rooms yet. Add your first room above.'}</div>`;
+    bind('f', 'rooms');
+  }
+
+  if (tab === 'Tenants') {
+    M.innerHTML = '<h2>Tenants</h2>' + formHtml('f', 'Add tenant', [
+      {l: 'Name', k: 'name'}, {l: 'Phone', k: 'phone', req: false},
+      {l: 'Room', k: 'room_id', sel: opts(D.rooms, r => r.name), req: false},
+      {l: 'Monthly rent (₹)', k: 'rent', t: 'number'}, {l: 'Deposit (₹)', k: 'deposit', t: 'number', v: 0},
+      {l: 'Joined on', k: 'join_date', t: 'date', v: today()},
+      {l: 'ID proof (photo or PDF, max 5 MB)', k: 'id_file', t: 'file', req: false}], 'Add tenant') +
+      `<div class="box">${D.tenants.map(t => `<div class="row"${t.active ? '' : ' style="opacity:.55"'}><div>${esc(t.name)}<small>${esc(roomName(t.room_id))} · ${inr(t.rent)} · deposit ${inr(t.deposit)}${t.phone ? ' · ' + esc(t.phone) : ''}</small></div>
+        <div>${t.id_proof_path ? `<button class="link" data-v="${t.id}">View ID</button>` : ''}<label class="link" style="display:inline;cursor:pointer">${t.id_proof_path ? 'Replace ID' : 'Upload ID'}<input type="file" hidden accept="image/*,application/pdf" data-u="${t.id}"></label><button class="link" data-a="${t.id}:${!t.active}">${t.active ? 'Mark left' : 'Mark staying'}</button><button class="link" data-d="tenants:${t.id}">Delete</button></div></div>`).join('') || 'No tenants yet.'}</div>`;
+    bind('f', 'tenants');
+  }
+
+  if (tab === 'Rent') {
+    M.innerHTML = '<h2>Rent</h2>' + formHtml('f', 'Record payment', [
+      {l: 'Tenant', k: 'tenant_id', sel: opts(act, t => t.name)},
+      {l: 'For month', k: 'month', t: 'month', v: m}, {l: 'Amount (₹)', k: 'amount', t: 'number'},
+      {l: 'Mode', k: 'mode', sel: '<option>UPI</option><option>Cash</option><option>Bank</option>'},
+      {l: 'Paid on', k: 'paid_on', t: 'date', v: today()}], 'Save payment') +
+      `<div class="box">${D.payments.map(p => `<div class="row"><div>${esc(tenantName(p.tenant_id))}<small>${p.month} · ${p.mode} · paid ${p.paid_on}</small></div><div><b>${inr(p.amount)}</b><button class="link" data-d="payments:${p.id}">Delete</button></div></div>`).join('') || 'No payments recorded yet.'}</div>`;
+    bind('f', 'payments');
+  }
+
+  if (tab === 'Expenses') {
+    M.innerHTML = '<h2>Expenses</h2>' + formHtml('f', 'Add expense', [
+      {l: 'Date', k: 'spent_on', t: 'date', v: today()},
+      {l: 'Category', k: 'category', sel: '<option>Electricity</option><option>Water</option><option>Food</option><option>Wifi</option><option>Repairs</option><option>Salary</option><option>Other</option>'},
+      {l: 'Amount (₹)', k: 'amount', t: 'number'}, {l: 'Note', k: 'note', req: false}], 'Save expense') +
+      `<div class="box">${D.expenses.map(x => `<div class="row"><div>${esc(x.category)}<small>${x.spent_on}${x.note ? ' · ' + esc(x.note) : ''}</small></div><div><b>${inr(x.amount)}</b><button class="link" data-d="expenses:${x.id}">Delete</button></div></div>`).join('') || 'No expenses yet.'}</div>`;
+    bind('f', 'expenses');
+  }
+}
+
+$('#main').onclick = e => {
+  const d = e.target.dataset;
+  if (d.d) { const [t, id] = d.d.split(':'); del(t, id); }
+  if (d.a) { const [id, v] = d.a.split(':'); toggle(id, v === 'true'); }
+  if (d.v) viewId(d.v);
+};
+$('#main').onchange = async e => {
+  const i = e.target;
+  if (i.dataset.u && i.files[0]) { await uploadId(i.dataset.u, i.files[0]); load(); }
+};
+
+// Auth
+async function gate() {
+  const {data} = await sb.auth.getSession();
+  $('#login').hidden = !!data.session;
+  $('#app').hidden = !data.session;
+  if (data.session) load();
+}
+$('#lf').onsubmit = async e => {
+  e.preventDefault();
+  const {error} = await sb.auth.signInWithPassword({email: $('#em').value, password: $('#pw').value});
+  if (error) $('#msg').textContent = error.message; else gate();
+};
+$('#out').onclick = async () => { await sb.auth.signOut(); gate(); };
+gate();
+</script>
+</body>
+</html>
